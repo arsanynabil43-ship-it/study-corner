@@ -1,0 +1,75 @@
+name: Build apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate project
+        id: p
+        run: |
+          DIR=.
+          [ -f package.json ] || DIR=study-corner-app
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          cd "$DIR"
+          mkdir -p www
+          for f in index.html shim.js sw.js manifest.webmanifest icon-192.png icon-512.png; do [ -f "$f" ] && mv "$f" www/ || true; done
+          [ -f www/index.html ] || cp "$GITHUB_WORKSPACE/index.html" www/index.html
+          [ -f "$GITHUB_WORKSPACE/shim.js" ] && cp "$GITHUB_WORKSPACE/shim.js" www/shim.js || true
+          ls -R www
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm install
+        working-directory: ${{ steps.p.outputs.dir }}
+      - run: npm run libs
+        working-directory: ${{ steps.p.outputs.dir }}
+      - run: npx cap add android
+        working-directory: ${{ steps.p.outputs.dir }}
+      - run: npx cap sync android
+        working-directory: ${{ steps.p.outputs.dir }}
+      - run: chmod +x gradlew && ./gradlew assembleDebug
+        working-directory: ${{ steps.p.outputs.dir }}/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study-corner-apk
+          path: ${{ steps.p.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Windows program
+        shell: bash
+        run: |
+          DIR=.
+          [ -f package.json ] || DIR=study-corner-app
+          mkdir -p desk/www
+          for f in index.html shim.js manifest.webmanifest icon-192.png icon-512.png; do if [ -f "$DIR/www/$f" ]; then cp "$DIR/www/$f" desk/www/; elif [ -f "$f" ]; then cp "$f" desk/www/; fi; done
+          [ -f shim.js ] && cp shim.js desk/www/shim.js || true
+          cd desk
+          cat > package.json <<'EOF2'
+          {"name":"study-corner","version":"1.0.0","description":"Study Corner","author":"Study Corner","main":"main.js","build":{"appId":"com.studycorner.desktop","productName":"Study Corner","files":["main.js","www/**/*"],"win":{"target":"portable","icon":"www/icon-512.png"},"portable":{"artifactName":"Study-Corner.exe"}}}
+          EOF2
+          cat > main.js <<'EOF2'
+          const {app,BrowserWindow,Menu}=require("electron");
+          function win(){const w=new BrowserWindow({width:1280,height:800,backgroundColor:"#13181a",autoHideMenuBar:true,icon:__dirname+"/www/icon-512.png"});w.loadFile("www/index.html")}
+          app.whenReady().then(()=>{Menu.setApplicationMenu(null);win()});
+          app.on("window-all-closed",()=>app.quit());
+          EOF2
+          npm install --save-dev electron electron-builder jspdf
+          cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
+          npx electron-builder --win portable --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study-corner-windows
+          path: desk/dist/Study-Corner.exe

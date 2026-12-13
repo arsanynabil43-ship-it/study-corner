@@ -29,11 +29,13 @@ jobs:
           java-version: 17
       - run: npm install
         working-directory: ${{ steps.p.outputs.dir }}
-      - run: npm install @capacitor-community/file-opener@^6.0.0 pdfjs-dist@3.11.174
+      - run: npm install @capacitor-community/file-opener@^6.0.0 @capacitor/local-notifications@^6.0.0 pdfjs-dist@3.11.174
         working-directory: ${{ steps.p.outputs.dir }}
       - run: cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js && cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js && cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
         working-directory: ${{ steps.p.outputs.dir }}
       - run: npx cap add android
+        working-directory: ${{ steps.p.outputs.dir }}
+      - run: sed -i 's#<application#<uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <application#' android/app/src/main/AndroidManifest.xml
         working-directory: ${{ steps.p.outputs.dir }}
       - run: npx cap sync android
         working-directory: ${{ steps.p.outputs.dir }}
@@ -60,7 +62,7 @@ jobs:
           [ -f index.html ] && cp index.html desk/www/index.html || true
           cd desk
           cat > package.json <<'EOF2'
-          {"name":"study-corner","version":"1.0.0","description":"Study Corner","author":"Study Corner","main":"main.js","build":{"appId":"com.studycorner.desktop","productName":"Study Corner","files":["main.js","preload.js","www/**/*"],"win":{"target":"portable","icon":"www/icon-512.png"},"portable":{"artifactName":"Study-Corner.exe"}}}
+          {"name":"study-corner","version":"1.0.0","description":"Study Corner","author":"Study Corner","main":"main.js","build":{"appId":"com.studycorner.desktop","productName":"Study Corner","artifactName":"Study-Corner-win.${ext}","files":["main.js","preload.js","www/**/*"],"win":{"target":["nsis","zip"],"icon":"www/icon-512.png"},"nsis":{"oneClick":true,"perMachine":false,"artifactName":"Study-Corner-Setup.${ext}"}}}
           EOF2
           cat > preload.js <<'EOF2'
           const {contextBridge,ipcRenderer}=require("electron");
@@ -69,7 +71,7 @@ jobs:
           cat > main.js <<'EOF2'
           const {app,BrowserWindow,Menu,ipcMain,shell}=require("electron"),path=require("path"),fs=require("fs"),os=require("os");
           ipcMain.handle("open",async(e,name,buf)=>{const d=path.join(os.tmpdir(),"study-corner");fs.mkdirSync(d,{recursive:true});const p=path.join(d,String(name).replace(/[\\/:*?"<>|]/g,"_"));fs.writeFileSync(p,Buffer.from(buf));return shell.openPath(p)});
-          function win(){const w=new BrowserWindow({width:1280,height:800,backgroundColor:"#13181a",autoHideMenuBar:true,icon:path.join(__dirname,"www/icon-512.png"),webPreferences:{preload:path.join(__dirname,"preload.js")}});w.loadFile("www/index.html")}
+          function win(){const w=new BrowserWindow({width:1280,height:800,backgroundColor:"#13181a",autoHideMenuBar:true,icon:path.join(__dirname,"www/icon-512.png"),webPreferences:{preload:path.join(__dirname,"preload.js"),backgroundThrottling:false}});w.loadFile("www/index.html")}
           app.whenReady().then(()=>{Menu.setApplicationMenu(null);win()});
           app.on("window-all-closed",()=>app.quit());
           EOF2
@@ -77,8 +79,10 @@ jobs:
           cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
           cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
           cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
-          npx electron-builder --win portable --publish never
+          npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: study-corner-windows
-          path: desk/dist/Study-Corner.exe
+          path: |
+            desk/dist/Study-Corner-Setup.exe
+            desk/dist/Study-Corner-win.zip

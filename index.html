@@ -1522,18 +1522,36 @@ Object.assign(L.ar, {
   var curUser = null, curProfile = { name: "", avatar: "" }, authMode = "in";
   var syncTimer = null, unsubChat = null, unsubPosts = null;
 
+  var defaultSnapshot = JSON.parse(JSON.stringify({
+    lang: "en", theme: "auto", sub: ["", "", "", "", "", ""],
+    links: [
+      { n: "YouTube", u: "https://www.youtube.com", i: "▶" },
+      { n: "Google Drive", u: "https://drive.google.com", i: "📁" },
+      { n: "Classroom", u: "https://classroom.google.com", i: "🎓" },
+      { n: "Notion", u: "https://www.notion.so", i: "📝" },
+      { n: "Quizlet", u: "https://quizlet.com", i: "🃏" },
+      { n: "Khan Academy", u: "https://www.khanacademy.org", i: "🧠" }
+    ],
+    p: { f: 25, s: 5, l: 15, n: 4, sub: 0 },
+    sessionsCount: 0,
+    log: {}, notes: {}, tasks: [[], [], [], [], [], []], sn: ["", "", "", "", "", ""],
+    ex: [], hr: new Array(24).fill(0), sl: {}, mis: {}, bk: {}, cc: {}
+  }));
+
   var origSave = window.save;
   window.save = function () {
+    if (typeof P !== "undefined" && P) S.sessionsCount = P.cnt || 0;
     if (typeof origSave === "function") origSave();
     if (!curUser) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(pushCloudData, 1200);
+    syncTimer = setTimeout(pushCloudData, 800);
   };
 
   function pushCloudData() {
     if (!curUser) return;
+    if (typeof P !== "undefined" && P) S.sessionsCount = P.cnt || 0;
     var payload = JSON.parse(JSON.stringify(S));
-    db.collection("users").doc(curUser.uid).set({
+    return db.collection("users").doc(curUser.uid).set({
       email: curUser.email || "",
       displayName: curProfile.name || curUser.displayName || (curUser.email || "").split("@")[0],
       avatar: curProfile.avatar || "",
@@ -1592,11 +1610,12 @@ Object.assign(L.ar, {
         return auth.createUserWithEmailAndPassword(email, pass);
       }).then(function (cred) {
         curProfile.name = name;
+        var fresh = JSON.parse(JSON.stringify(defaultSnapshot));
         return db.collection("users").doc(cred.user.uid).set({
           email: email,
           displayName: name,
           avatar: "",
-          studyData: JSON.parse(JSON.stringify(S)),
+          studyData: fresh,
           createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
       }).catch(function (e) {
@@ -1651,8 +1670,21 @@ Object.assign(L.ar, {
     pushCloudData();
     toast(t("saved"));
   };
-  $("acSync").onclick = function () { pushCloudData(); toast(t("saved")); };
-  $("acOut").onclick = function () { auth.signOut(); };
+  $("acSync").onclick = function () {
+    clearTimeout(syncTimer);
+    Promise.resolve(pushCloudData()).then(function () { toast(t("saved")); });
+  };
+  $("acOut").onclick = function () {
+    clearTimeout(syncTimer);
+    Promise.resolve(pushCloudData()).finally(function () {
+      Object.assign(S, JSON.parse(JSON.stringify(defaultSnapshot)));
+      if (typeof P !== "undefined" && P) {
+        clearInterval(P.iv); P.iv = null; P.cnt = 0; setPh("f");
+      }
+      if (typeof origSave === "function") origSave();
+      auth.signOut();
+    });
+  };
 
   $("cmTabChat").onclick = function () {
     $("cmTabChat").classList.add("on"); $("cmTabPosts").classList.remove("on");
@@ -1782,7 +1814,13 @@ Object.assign(L.ar, {
         curProfile.name = d.displayName || (user.email || "").split("@")[0];
         curProfile.avatar = d.avatar || "";
         if (d.studyData && typeof d.studyData === "object") {
-          Object.assign(S, d.studyData);
+          var merged = Object.assign(JSON.parse(JSON.stringify(defaultSnapshot)), d.studyData);
+          Object.keys(S).forEach(function (k) { delete S[k]; });
+          Object.assign(S, merged);
+          if (typeof P !== "undefined" && P) {
+            P.cnt = S.sessionsCount || 0;
+            setPh("f");
+          }
           if (typeof origSave === "function") origSave();
         }
       } else {

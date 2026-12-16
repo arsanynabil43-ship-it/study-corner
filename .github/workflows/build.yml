@@ -41,11 +41,22 @@ jobs:
             "version": "1.0.0",
             "private": true,
             "dependencies": {
+              "@capacitor/cli": "^6.0.0",
               "@capacitor/core": "^6.0.0",
               "@capacitor/android": "^6.0.0",
               "@capacitor/filesystem": "^6.0.0",
               "@capacitor/share": "^6.0.0"
             }
+          }
+          EOF
+          fi
+
+          if [ ! -f "$DIR/capacitor.config.json" ]; then
+            cat > "$DIR/capacitor.config.json" <<'EOF'
+          {
+            "appId": "com.studycorner.app",
+            "appName": "Study Corner",
+            "webDir": "www"
           }
           EOF
           fi
@@ -65,7 +76,7 @@ jobs:
         working-directory: ${{ steps.p.outputs.dir }}
         run: |
           npm install
-          npm install @capacitor-community/file-opener@^6.0.0 @capacitor/local-notifications@^6.0.0 jspdf pdfjs-dist@3.11.174
+          npm install @capacitor/cli@^6.0.0 @capacitor-community/file-opener@^6.0.0 @capacitor/local-notifications@^6.0.0 jspdf pdfjs-dist@3.11.174
 
       - name: Copy vendor libs to www
         working-directory: ${{ steps.p.outputs.dir }}
@@ -77,8 +88,13 @@ jobs:
       - name: Add Android platform
         working-directory: ${{ steps.p.outputs.dir }}
         run: |
+          pwd
+          ls -la
+          if [ ! -x "./node_modules/.bin/cap" ]; then
+            npm install --no-save @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0 @capacitor/core@^6.0.0
+          fi
           if [ ! -d "android" ]; then
-            npx cap add android "Study Corner" "com.studycorner.app"
+            ./node_modules/.bin/cap add android
           fi
 
       - name: Update AndroidManifest permissions
@@ -101,7 +117,7 @@ jobs:
 
       - name: Sync Capacitor Android
         working-directory: ${{ steps.p.outputs.dir }}
-        run: npx cap sync android
+        run: ./node_modules/.bin/cap sync android
 
       - name: Build Debug APK
         working-directory: ${{ steps.p.outputs.dir }}/android

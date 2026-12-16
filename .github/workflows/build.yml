@@ -14,17 +14,42 @@ jobs:
         id: p
         run: |
           DIR=.
-          [ -f package.json ] || DIR=study-corner-app
+          if [ ! -f package.json ] && [ -f study-corner-app/index.html ]; then
+            DIR=study-corner-app
+          fi
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
           mkdir -p "$DIR/www"
+
           for f in index.html shim.js sw.js manifest.webmanifest icon-192.png icon-512.png; do
             if [ -f "$DIR/$f" ]; then
-              mv "$DIR/$f" "$DIR/www/"
+              cp "$DIR/$f" "$DIR/www/"
             elif [ -f "$f" ]; then
               cp "$f" "$DIR/www/"
             fi
           done
-          [ -f "index.html" ] && cp "index.html" "$DIR/www/index.html"
+
+          if [ -f "index.html" ]; then
+            cp "index.html" "$DIR/www/index.html"
+          elif [ -f "$DIR/index.html" ]; then
+            cp "$DIR/index.html" "$DIR/www/index.html"
+          fi
+
+          if [ ! -f "$DIR/package.json" ]; then
+            cat > "$DIR/package.json" <<'EOF'
+          {
+            "name": "study-corner",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "^6.0.0",
+              "@capacitor/android": "^6.0.0",
+              "@capacitor/filesystem": "^6.0.0",
+              "@capacitor/share": "^6.0.0"
+            }
+          }
+          EOF
+          fi
+
           ls -la "$DIR/www"
 
       - uses: actions/setup-node@v4
@@ -45,13 +70,16 @@ jobs:
       - name: Copy vendor libs to www
         working-directory: ${{ steps.p.outputs.dir }}
         run: |
-          cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
-          cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
-          cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
+          [ -f node_modules/jspdf/dist/jspdf.umd.min.js ] && cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
+          [ -f node_modules/pdfjs-dist/build/pdf.min.js ] && cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
+          [ -f node_modules/pdfjs-dist/build/pdf.worker.min.js ] && cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
 
       - name: Add Android platform
         working-directory: ${{ steps.p.outputs.dir }}
-        run: npx cap add android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android "Study Corner" "com.studycorner.app"
+          fi
 
       - name: Update AndroidManifest permissions
         working-directory: ${{ steps.p.outputs.dir }}
@@ -97,7 +125,9 @@ jobs:
         shell: bash
         run: |
           DIR=.
-          [ -f package.json ] || DIR=study-corner-app
+          if [ ! -f package.json ] && [ -f study-corner-app/index.html ]; then
+            DIR=study-corner-app
+          fi
           mkdir -p desk/www
 
           for f in index.html shim.js manifest.webmanifest icon-192.png icon-512.png; do
@@ -109,7 +139,12 @@ jobs:
               cp "$f" desk/www/
             fi
           done
-          [ -f "index.html" ] && cp "index.html" desk/www/index.html
+
+          if [ -f "index.html" ]; then
+            cp "index.html" desk/www/index.html
+          elif [ -f "$DIR/index.html" ]; then
+            cp "$DIR/index.html" desk/www/index.html
+          fi
 
           cd desk
           cat > package.json <<'EOF2'
@@ -185,9 +220,9 @@ jobs:
 
           npm install --save-dev electron electron-builder
           npm install jspdf pdfjs-dist@3.11.174
-          cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
-          cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
-          cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
+          [ -f node_modules/jspdf/dist/jspdf.umd.min.js ] && cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
+          [ -f node_modules/pdfjs-dist/build/pdf.min.js ] && cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
+          [ -f node_modules/pdfjs-dist/build/pdf.worker.min.js ] && cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
           npx electron-builder --win --publish never
 
       - uses: actions/upload-artifact@v4

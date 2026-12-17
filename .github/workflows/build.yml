@@ -3,244 +3,83 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-
 jobs:
   android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Locate project
         id: p
         run: |
           DIR=.
-          if [ ! -f package.json ] && [ -f study-corner-app/index.html ]; then
-            DIR=study-corner-app
-          fi
+          [ -f package.json ] || DIR=study-corner-app
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          mkdir -p "$DIR/www"
-
-          for f in index.html shim.js sw.js manifest.webmanifest icon-192.png icon-512.png; do
-            if [ -f "$DIR/$f" ]; then
-              cp "$DIR/$f" "$DIR/www/"
-            elif [ -f "$f" ]; then
-              cp "$f" "$DIR/www/"
-            fi
-          done
-
-          if [ -f "index.html" ]; then
-            cp "index.html" "$DIR/www/index.html"
-          elif [ -f "$DIR/index.html" ]; then
-            cp "$DIR/index.html" "$DIR/www/index.html"
-          fi
-
-          if [ ! -f "$DIR/package.json" ]; then
-            cat > "$DIR/package.json" <<'EOF'
-          {
-            "name": "study-corner",
-            "version": "1.0.0",
-            "private": true,
-            "dependencies": {
-              "@capacitor/cli": "^6.0.0",
-              "@capacitor/core": "^6.0.0",
-              "@capacitor/android": "^6.0.0",
-              "@capacitor/filesystem": "^6.0.0",
-              "@capacitor/share": "^6.0.0"
-            }
-          }
-          EOF
-          fi
-
-          if [ ! -f "$DIR/capacitor.config.json" ]; then
-            cat > "$DIR/capacitor.config.json" <<'EOF'
-          {
-            "appId": "com.studycorner.app",
-            "appName": "Study Corner",
-            "webDir": "www"
-          }
-          EOF
-          fi
-
-          ls -la "$DIR/www"
-
+          cd "$DIR"
+          mkdir -p www
+          for f in index.html shim.js sw.js manifest.webmanifest icon-192.png icon-512.png; do [ -f "$f" ] && mv "$f" www/ || true; done
+          [ -f www/index.html ] || cp "$GITHUB_WORKSPACE/index.html" www/index.html
+          [ -f "$GITHUB_WORKSPACE/index.html" ] && cp "$GITHUB_WORKSPACE/index.html" www/index.html || true
+          ls -R www
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
-      - name: Install dependencies
+      - run: npm install
         working-directory: ${{ steps.p.outputs.dir }}
-        run: |
-          npm install
-          npm install @capacitor/cli@^6.0.0 @capacitor-community/file-opener@^6.0.0 @capacitor/local-notifications@^6.0.0 jspdf pdfjs-dist@3.11.174
-
-      - name: Copy vendor libs to www
+      - run: npm install @capacitor-community/file-opener@^6.0.0 @capacitor/local-notifications@^6.0.0 pdfjs-dist@3.11.174
         working-directory: ${{ steps.p.outputs.dir }}
-        run: |
-          [ -f node_modules/jspdf/dist/jspdf.umd.min.js ] && cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
-          [ -f node_modules/pdfjs-dist/build/pdf.min.js ] && cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
-          [ -f node_modules/pdfjs-dist/build/pdf.worker.min.js ] && cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
-
-      - name: Add Android platform
+      - run: cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js && cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js && cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
         working-directory: ${{ steps.p.outputs.dir }}
-        run: |
-          pwd
-          ls -la
-          if [ ! -x "./node_modules/.bin/cap" ]; then
-            npm install --no-save @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0 @capacitor/core@^6.0.0
-          fi
-          if [ ! -d "android" ]; then
-            ./node_modules/.bin/cap add android
-          fi
-
-      - name: Update AndroidManifest permissions
+      - run: npx cap add android
         working-directory: ${{ steps.p.outputs.dir }}
-        run: |
-          python3 -c '
-          from pathlib import Path
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          txt = p.read_text(encoding="utf-8")
-          perms = [
-              "<uses-permission android:name=\"android.permission.INTERNET\" />",
-              "<uses-permission android:name=\"android.permission.USE_EXACT_ALARM\" />",
-              "<uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" />"
-          ]
-          missing = [x for x in perms if x not in txt]
-          if missing and "<application" in txt:
-              txt = txt.replace("<application", "\n    ".join(missing) + "\n    <application", 1)
-              p.write_text(txt, encoding="utf-8")
-          '
-
-      - name: Sync Capacitor Android
+      - run: sed -i 's#<application#<uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <application#' android/app/src/main/AndroidManifest.xml
         working-directory: ${{ steps.p.outputs.dir }}
-        run: ./node_modules/.bin/cap sync android
-
-      - name: Build Debug APK
+      - run: npx cap sync android
+        working-directory: ${{ steps.p.outputs.dir }}
+      - run: chmod +x gradlew && ./gradlew assembleDebug
         working-directory: ${{ steps.p.outputs.dir }}/android
-        run: chmod +x gradlew && ./gradlew assembleDebug
-
       - uses: actions/upload-artifact@v4
         with:
           name: study-corner-apk
           path: ${{ steps.p.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
-
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Build Windows program
         shell: bash
         run: |
           DIR=.
-          if [ ! -f package.json ] && [ -f study-corner-app/index.html ]; then
-            DIR=study-corner-app
-          fi
+          [ -f package.json ] || DIR=study-corner-app
           mkdir -p desk/www
-
-          for f in index.html shim.js manifest.webmanifest icon-192.png icon-512.png; do
-            if [ -f "$DIR/www/$f" ]; then
-              cp "$DIR/www/$f" desk/www/
-            elif [ -f "$DIR/$f" ]; then
-              cp "$DIR/$f" desk/www/
-            elif [ -f "$f" ]; then
-              cp "$f" desk/www/
-            fi
-          done
-
-          if [ -f "index.html" ]; then
-            cp "index.html" desk/www/index.html
-          elif [ -f "$DIR/index.html" ]; then
-            cp "$DIR/index.html" desk/www/index.html
-          fi
-
+          for f in index.html shim.js manifest.webmanifest icon-192.png icon-512.png; do if [ -f "$DIR/www/$f" ]; then cp "$DIR/www/$f" desk/www/; elif [ -f "$f" ]; then cp "$f" desk/www/; fi; done
+          [ -f index.html ] && cp index.html desk/www/index.html || true
           cd desk
           cat > package.json <<'EOF2'
-          {
-            "name": "study-corner",
-            "version": "1.0.0",
-            "description": "Study Corner",
-            "author": "Study Corner",
-            "main": "main.js",
-            "build": {
-              "appId": "com.studycorner.desktop",
-              "productName": "Study Corner",
-              "artifactName": "Study-Corner-win.${ext}",
-              "files": ["main.js", "preload.js", "www/**/*"],
-              "win": {
-                "target": ["nsis", "zip"]
-              },
-              "nsis": {
-                "oneClick": true,
-                "perMachine": false,
-                "artifactName": "Study-Corner-Setup.${ext}"
-              }
-            }
-          }
+          {"name":"study-corner","version":"1.0.0","description":"Study Corner","author":"Study Corner","main":"main.js","build":{"appId":"com.studycorner.desktop","productName":"Study Corner","artifactName":"Study-Corner-win.${ext}","files":["main.js","preload.js","www/**/*"],"win":{"target":["nsis","zip"],"icon":"www/icon-512.png"},"nsis":{"oneClick":true,"perMachine":false,"artifactName":"Study-Corner-Setup.${ext}"}}}
           EOF2
-
           cat > preload.js <<'EOF2'
-          const { contextBridge, ipcRenderer } = require("electron");
-          contextBridge.exposeInMainWorld("desk", {
-            open: (n, b) => ipcRenderer.invoke("open", n, b)
-          });
+          const {contextBridge,ipcRenderer}=require("electron");
+          contextBridge.exposeInMainWorld("desk",{open:(n,b)=>ipcRenderer.invoke("open",n,b)});
           EOF2
-
           cat > main.js <<'EOF2'
-          const { app, BrowserWindow, Menu, ipcMain, shell } = require("electron");
-          const path = require("path");
-          const fs = require("fs");
-          const os = require("os");
-
-          ipcMain.handle("open", async (e, name, buf) => {
-            const d = path.join(os.tmpdir(), "study-corner");
-            fs.mkdirSync(d, { recursive: true });
-            const safeName = String(name).replace(/[\\/:*?"<>|]/g, "_");
-            const p = path.join(d, safeName);
-            fs.writeFileSync(p, Buffer.from(buf));
-            return shell.openPath(p);
-          });
-
-          function createWin() {
-            const iconPath = path.join(__dirname, "www", "icon-512.png");
-            const opts = {
-              width: 1280,
-              height: 800,
-              backgroundColor: "#13181a",
-              autoHideMenuBar: true,
-              webPreferences: {
-                preload: path.join(__dirname, "preload.js"),
-                backgroundThrottling: false
-              }
-            };
-            if (fs.existsSync(iconPath)) opts.icon = iconPath;
-            const w = new BrowserWindow(opts);
-            w.loadFile("www/index.html");
-          }
-
-          app.whenReady().then(() => {
-            Menu.setApplicationMenu(null);
-            createWin();
-          });
-
-          app.on("window-all-closed", () => app.quit());
+          const {app,BrowserWindow,Menu,ipcMain,shell}=require("electron"),path=require("path"),fs=require("fs"),os=require("os");
+          ipcMain.handle("open",async(e,name,buf)=>{const d=path.join(os.tmpdir(),"study-corner");fs.mkdirSync(d,{recursive:true});const p=path.join(d,String(name).replace(/[\\/:*?"<>|]/g,"_"));fs.writeFileSync(p,Buffer.from(buf));return shell.openPath(p)});
+          function win(){const w=new BrowserWindow({width:1280,height:800,backgroundColor:"#13181a",autoHideMenuBar:true,icon:path.join(__dirname,"www/icon-512.png"),webPreferences:{preload:path.join(__dirname,"preload.js"),backgroundThrottling:false}});w.loadFile("www/index.html")}
+          app.whenReady().then(()=>{Menu.setApplicationMenu(null);win()});
+          app.on("window-all-closed",()=>app.quit());
           EOF2
-
-          npm install --save-dev electron electron-builder
-          npm install jspdf pdfjs-dist@3.11.174
-          [ -f node_modules/jspdf/dist/jspdf.umd.min.js ] && cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
-          [ -f node_modules/pdfjs-dist/build/pdf.min.js ] && cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
-          [ -f node_modules/pdfjs-dist/build/pdf.worker.min.js ] && cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
+          npm install --save-dev electron electron-builder jspdf pdfjs-dist@3.11.174
+          cp node_modules/jspdf/dist/jspdf.umd.min.js www/jspdf.min.js
+          cp node_modules/pdfjs-dist/build/pdf.min.js www/pdf.min.js
+          cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/pdf.worker.min.js
           npx electron-builder --win --publish never
-
       - uses: actions/upload-artifact@v4
         with:
           name: study-corner-windows
